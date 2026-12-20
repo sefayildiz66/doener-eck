@@ -215,7 +215,7 @@ tr.detail>td{background:var(--sunk);padding:8px}
       </div>
 
       <div class="card">
-        <div class="split"><h3>Tagesumsatz <span id="r-label" style="color:var(--muted);font-weight:600"></span></h3><button class="btn sec sm" id="r-csv">CSV</button></div>
+        <div class="split"><h3>Tagesumsatz <span id="r-label" style="color:var(--muted);font-weight:600"></span></h3><button class="btn sm" id="r-pdf">PDF</button></div>
         <div class="totals" id="r-totals"></div>
         <div class="tbl-wrap"><table id="r-table"></table></div>
         <form id="f-rev-add" class="edit">
@@ -815,14 +815,60 @@ $('#f-rev-add').addEventListener('submit', async e => {
   if (error) return showErr('#rev-a-err', /duplicate|unique/i.test(error.message) ? 'Für diesen Tag gibt es schon einen Eintrag. Oben „Bearbeiten“ tippen.' : 'Speichern fehlgeschlagen.');
   showErr('#rev-a-err', ''); $('#ra-cash').value = $('#ra-card').value = $('#ra-note').value = ''; toast('Umsatz nachgetragen'); loadAll();
 });
-$('#r-csv').onclick = () => {
-  const L = ['Datum;Bar (EUR);Karte (EUR);Gesamt (EUR);Eingetragen von;Notiz'];
-  for (const r of A.rev || []) L.push([r.day.split('-').reverse().join('.'), eurPlain(r.cash), eurPlain(r.card), eurPlain(Number(r.cash) + Number(r.card)),
-    r.staff_id ? staffName(r.staff_id) : 'Chef', r.note || ''].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(';'));
-  const blob = new Blob(['﻿' + L.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = `Umsatz_Doener-Eck_${A.ym.y}-${pad2(A.ym.m + 1)}.csv`;
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+$('#r-pdf').onclick = async () => {
+  const btn = $('#r-pdf'); btn.disabled = true; btn.textContent = 'Erstelle PDF …';
+  try {
+    await ensurePdfLib();
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
+    const monthName = new Date(A.ym.y, A.ym.m, 1).toLocaleDateString('de-AT', { month: 'long', year: 'numeric' });
+    const header = () => {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.setTextColor(0);
+      doc.text(pdfTxt('Tagesumsatz - ' + monthName), 14, 16);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90);
+      doc.text('Döner Eck · Wattgasse 74, 1170 Wien', 14, 22);
+      doc.text('Erstellt am ' + new Date().toLocaleString('de-AT'), W - 14, 22, { align: 'right' });
+      doc.setTextColor(0);
+    };
+    header();
+    const list = A.rev || [], byDay = new Map(list.map(r => [r.day, r]));
+    const cash = list.reduce((s, r) => s + Number(r.cash), 0), card = list.reduce((s, r) => s + Number(r.card), 0);
+    const right = [1, 2, 3];
+    const alignR = c => { if (right.includes(c.column.index)) c.cell.styles.halign = 'right'; };
+    doc.autoTable({
+      startY: 30, head: [['Monat', 'Bar', 'Karte', 'Gesamt', 'Tage mit Umsatz', 'Ø pro Tag']],
+      body: [[pdfTxt(monthName), eurPdf(cash), eurPdf(card), eurPdf(cash + card), String(list.length), eurPdf(list.length ? (cash + card) / list.length : 0)]],
+      styles: { fontSize: 9.5, fontStyle: 'bold' }, headStyles: { fillColor: [21, 24, 29] },
+      didParseCell: c => { if ([1, 2, 3, 4, 5].includes(c.column.index)) c.cell.styles.halign = 'right'; },
+      margin: { left: 14, right: 14 },
+    });
+    const nDays = new Date(A.ym.y, A.ym.m + 1, 0).getDate(), body = [], we = new Set();
+    for (let d = 1; d <= nDays; d++) {
+      const dt = new Date(A.ym.y, A.ym.m, d), key = dayKey(dt.getTime()), r = byDay.get(key);
+      if (dt.getDay() === 0 || dt.getDay() === 6) we.add(body.length);
+      const label = dt.toLocaleDateString('de-AT', { weekday: 'short' }).replace('.', '') + ', ' + pad2(d) + '.' + pad2(A.ym.m + 1) + '.' + A.ym.y;
+      body.push(r
+        ? [label, eurPdf(r.cash), eurPdf(r.card), eurPdf(Number(r.cash) + Number(r.card)), pdfTxt((r.staff_id ? first(staffName(r.staff_id)) : 'Chef') + (r.edited ? ' (korrigiert)' : '')), pdfTxt(r.note || '')]
+        : [label, '', '', '-', '', '']);
+    }
+    doc.autoTable({
+      startY: doc.lastAutoTable.finalY + 8, head: [['Datum', 'Bar', 'Karte', 'Gesamt', 'Von', 'Notiz']],
+      body, foot: [['Summe', eurPdf(cash), eurPdf(card), eurPdf(cash + card), '', '']],
+      showHead: 'everyPage', showFoot: 'lastPage',
+      styles: { fontSize: 8.5, cellPadding: 1.3 }, headStyles: { fillColor: [21, 24, 29] }, footStyles: { fillColor: [236, 238, 241], textColor: 20 },
+      alternateRowStyles: { fillColor: [255, 255, 255] },
+      columnStyles: { 0: { cellWidth: 30 }, 1: { cellWidth: 25 }, 2: { cellWidth: 25 }, 3: { cellWidth: 27, fontStyle: 'bold' }, 4: { cellWidth: 26 } },
+      didParseCell: c => { alignR(c); if (c.section === 'body' && we.has(c.row.index)) c.cell.styles.fillColor = [242, 243, 245]; },
+      didDrawPage: () => { if (doc.internal.getCurrentPageInfo().pageNumber > 1) header(); },
+      margin: { top: 30, left: 14, right: 14 },
+    });
+    const pages = doc.getNumberOfPages();
+    for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(8); doc.setTextColor(120); doc.text('Seite ' + i + ' von ' + pages, W - 14, H - 8, { align: 'right' }); }
+    doc.save(`Umsatz_Doener-Eck_${A.ym.y}-${pad2(A.ym.m + 1)}.pdf`);
+  } catch (x) {
+    toast('PDF konnte nicht erstellt werden. Internet prüfen.');
+  } finally { btn.disabled = false; btn.textContent = 'PDF'; }
 };
 
 /* ---------- Einstellungen ---------- */
