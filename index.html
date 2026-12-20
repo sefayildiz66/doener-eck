@@ -129,6 +129,16 @@ tr.detail>td{background:var(--sunk);padding:8px}
 @media (max-width:440px){.clock .t{font-size:28px}.brand h1{font-size:24px}.hide-s{display:none}}
 .a2hs{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom,0px));width:min(520px,calc(100% - 24px));background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 8px 28px rgba(0,0,0,.18);padding:12px 40px 12px 14px;font-size:14px;z-index:19}
 .a2hs b{font-weight:600}
+.big.rev{background:var(--accent);color:var(--accent-ink)}
+.rev-done{align-self:center;font-size:14px;color:var(--go);font-weight:600}
+.revf{display:flex;flex-direction:column;gap:12px}
+.revf label{display:flex;flex-direction:column;gap:4px}
+.revf input{font-size:24px;padding:12px 14px;font-family:var(--f-mono);text-align:right}
+.revf textarea{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 11px;resize:vertical;min-height:56px}
+.revf .sum{display:flex;justify-content:space-between;align-items:baseline;font-weight:600}
+.revf .sum b{font-family:var(--f-mono);font-size:24px}
+.perm{border:1px solid var(--line);background:var(--bg);color:var(--muted)}
+.perm.on{background:var(--go-soft);color:var(--go);border-color:transparent}
 .a2hs button{position:absolute;top:6px;right:6px;border:0;background:none;font-size:20px;line-height:1;padding:6px 8px;color:var(--muted)}
 </style>
 </head>
@@ -202,6 +212,21 @@ tr.detail>td{background:var(--sunk);padding:8px}
         <div class="totals" id="m-totals"></div>
         <div class="tbl-wrap"><table id="m-table"></table></div>
         <p class="hint">Antippen zeigt die einzelnen Tage. Brutto = Netto-Stunden × Stundenlohn, ohne Zuschläge. Hinweise: mehr als 10 Std. am Tag und automatisch beendete Schichten (Gehen vergessen).</p>
+      </div>
+
+      <div class="card">
+        <div class="split"><h3>Tagesumsatz <span id="r-label" style="color:var(--muted);font-weight:600"></span></h3><button class="btn sec sm" id="r-csv">CSV</button></div>
+        <div class="totals" id="r-totals"></div>
+        <div class="tbl-wrap"><table id="r-table"></table></div>
+        <form id="f-rev-add" class="edit">
+          <div class="field"><span class="lbl">Datum</span><input id="ra-date" type="date"></div>
+          <div class="field"><span class="lbl">Bar €</span><input id="ra-cash" inputmode="decimal" placeholder="0,00"></div>
+          <div class="field"><span class="lbl">Karte €</span><input id="ra-card" inputmode="decimal" placeholder="0,00"></div>
+          <div class="field" style="flex:2 1 160px"><span class="lbl">Notiz</span><input id="ra-note" maxlength="500"></div>
+          <button class="btn" type="submit">Nachtragen</button>
+        </form>
+        <p class="err-t" id="rev-a-err" hidden></p>
+        <p class="hint">Eintragen dürfen nur Mitarbeiter mit „Umsatz: Ja“ (unten bei Mitarbeiter). Pro Tag ein Eintrag, Änderungen nur hier. Bis 4 Uhr früh zählt noch zum Vortag.</p>
       </div>
 
       <div class="card">
@@ -354,7 +379,7 @@ async function submitPin() {
 let idleT;
 function armIdle() { clearTimeout(idleT); idleT = setTimeout(resetTerm, 20000); }
 function resetTerm() {
-  clearTimeout(idleT); T.person = null; T.pin = ''; T.showingDone = false;
+  clearTimeout(idleT); T.person = null; T.pin = ''; T.showingDone = false; T.revForm = false;
   $('#t-who').hidden = true; $('#t-pad').hidden = false;
   setMsg('Kommen oder Gehen – mit deiner PIN'); renderDots();
 }
@@ -371,16 +396,61 @@ function renderWho() {
     info = 'Seit <b class="num">' + hm(p.start) + '</b> · bisher <b class="num">' + fmtH(p.worked_min) + '</b>';
     acts = '<button class="big stop" data-a="out">Gehen</button>';
   }
+  let rev = '';
+  if (p.can_revenue) rev = p.revenue_done
+    ? '<span class="rev-done">✓ Tagesumsatz heute schon eingetragen</span>'
+    : '<button class="big rev" data-a="rev">Tagesumsatz eintragen</button>';
   w.innerHTML = `<div style="display:flex;flex-direction:column;gap:16px">
     <div class="who">${state}<h2>Hallo ${esc(p.name)}</h2><p>${info}</p></div>
-    <div class="acts">${acts}</div>
+    <div class="acts">${acts}${rev}</div>
     <button class="ghost" data-a="cancel">Abbrechen</button></div>`;
 }
 $('#t-who').addEventListener('click', e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
   if (b.dataset.a === 'cancel') return resetTerm();
+  if (b.dataset.a === 'rev') return renderRevForm();
+  if (b.dataset.a === 'rev-back') { T.revForm = false; armIdle(); return renderWho(); }
   act(b.dataset.a);
 });
+
+/* ---------- Tagesumsatz (Mitarbeiter) ---------- */
+const parseEur = v => { const s = String(v || '').trim().replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'); return s === '' ? 0 : Number(s); };
+const REV_ERR = { no_permission: 'Du darfst keinen Umsatz eintragen.', revenue_exists: 'Für heute wurde der Umsatz schon eingetragen. Änderungen macht der Chef.', bad_amount: 'Bitte gültige Beträge eingeben.', locked: ERR.locked, unknown: ERR.unknown };
+function renderRevForm() {
+  const p = T.person; if (!p) return;
+  T.revForm = true; clearTimeout(idleT); idleT = setTimeout(resetTerm, 180000);
+  const w = $('#t-who');
+  w.innerHTML = `<form class="revf" id="f-rev" autocomplete="off">
+    <div class="who"><h2>Tagesumsatz</h2><p>${new Date(Date.now() - 4 * 3600000).toLocaleDateString('de-AT', { weekday: 'long', day: 'numeric', month: 'long' })}</p></div>
+    <label><span class="lbl">Bar (€)</span><input id="rev-cash" inputmode="decimal" placeholder="0,00"></label>
+    <label><span class="lbl">Karte (€)</span><input id="rev-card" inputmode="decimal" placeholder="0,00"></label>
+    <label><span class="lbl">Notiz (optional)</span><textarea id="rev-note" maxlength="500" placeholder="z. B. Kasse 5 € zu wenig"></textarea></label>
+    <div class="sum"><span>Gesamt</span><b id="rev-sum">€ 0,00</b></div>
+    <p class="err-t" id="rev-err" hidden></p>
+    <button class="big go" type="submit" id="rev-save">Speichern</button>
+    <button class="ghost" type="button" data-a="rev-back">Zurück</button>
+  </form>`;
+  const upd = () => { const c = parseEur($('#rev-cash').value), k = parseEur($('#rev-card').value); $('#rev-sum').textContent = isFinite(c + k) ? eur(c + k) : '–'; };
+  $('#rev-cash').oninput = $('#rev-card').oninput = upd; upd();
+  $('#rev-cash').focus();
+  $('#f-rev').onsubmit = async e => {
+    e.preventDefault();
+    const cash = parseEur($('#rev-cash').value), card = parseEur($('#rev-card').value);
+    if (!$('#rev-cash').value.trim() && !$('#rev-card').value.trim()) return showErr('#rev-err', 'Bitte Bar- und/oder Kartenumsatz eingeben.');
+    if (!isFinite(cash) || !isFinite(card) || cash < 0 || card < 0) return showErr('#rev-err', REV_ERR.bad_amount);
+    if (T.busy) return; T.busy = true; $('#rev-save').disabled = true; showErr('#rev-err', '');
+    try {
+      const { data: r, error } = await sb.rpc('submit_revenue', { p_pin: p.pin, p_cash: cash, p_card: card, p_note: $('#rev-note').value });
+      if (error) throw error;
+      if (r.error) { showErr('#rev-err', REV_ERR[r.error] || 'Fehler.'); if (r.error === 'revenue_exists') { p.revenue_done = true; } return; }
+      T.showingDone = true; p.pin = null;
+      w.innerHTML = `<div class="done"><div class="mark" style="color:var(--go)">✓</div><p><b>${esc(r.name)}</b></p><p>Umsatz gespeichert: <b class="num">${eur(r.total)}</b></p></div>`;
+      setTimeout(resetTerm, 3500);
+    } catch (x) {
+      showErr('#rev-err', navigator.onLine ? 'Speichern hat nicht geklappt. Bitte nochmal.' : 'Keine Internetverbindung.');
+    } finally { T.busy = false; const b = $('#rev-save'); if (b) b.disabled = false; }
+  };
+}
 async function act(kind) {
   if (T.busy || !T.person) return;
   T.busy = true; clearTimeout(idleT);
@@ -487,17 +557,19 @@ function monthRows() {
 function monthRange() { return [new Date(A.ym.y, A.ym.m, 1), new Date(A.ym.y, A.ym.m + 1, 1)]; }
 async function loadAll() {
   const [a, b] = monthRange();
-  const [st, mo, op, cfg] = await Promise.all([
-    sb.from('staff').select('id,name,active,created_at,hourly_rate').order('name'),
+  const [st, mo, op, cfg, rv] = await Promise.all([
+    sb.from('staff').select('id,name,active,created_at,hourly_rate,can_revenue').order('name'),
     sb.from('shifts').select('*').gte('start_at', a.toISOString()).lt('start_at', b.toISOString()).order('start_at'),
     sb.from('shifts').select('*').is('end_at', null).order('start_at'),
     sb.from('settings').select('*').eq('id', 1).maybeSingle(),
+    sb.from('daily_revenue').select('*').gte('day', dayKey(a.getTime())).lt('day', dayKey(b.getTime())).order('day'),
   ]);
   if (st.error || mo.error || op.error) { banner('Daten konnten nicht geladen werden. Bitte „Aktualisieren“ tippen.'); return; }
   banner('');
   A.staff = new Map(st.data.map(s => [s.id, s]));
   A.month = mo.data; A.openShifts = op.data; A.settings = cfg.data || null;
-  renderNow(); renderMonth(); renderStaff(); renderAddForm(); renderSettings();
+  A.rev = rv.error ? [] : rv.data;
+  renderNow(); renderMonth(); renderStaff(); renderAddForm(); renderSettings(); renderRevenue();
 }
 setInterval(() => { if (A.isAdmin && !$('#view-admin').hidden && !A.editing) loadAll(); }, 60000);
 
@@ -550,8 +622,8 @@ function parseDT(dateStr, timeStr) {
   const [y, mo, d] = dateStr.split('-').map(Number); const [h, mi] = timeStr.split(':').map(Number);
   return new Date(y, mo - 1, d, h, mi).getTime();
 }
-$('#m-prev').onclick = () => { A.ym.m--; if (A.ym.m < 0) { A.ym.m = 11; A.ym.y--; } A.expanded.clear(); A.editing = null; loadAll(); };
-$('#m-next').onclick = () => { A.ym.m++; if (A.ym.m > 11) { A.ym.m = 0; A.ym.y++; } A.expanded.clear(); A.editing = null; loadAll(); };
+$('#m-prev').onclick = () => { A.ym.m--; if (A.ym.m < 0) { A.ym.m = 11; A.ym.y--; } A.expanded.clear(); A.editing = null; A.revEditing = null; loadAll(); };
+$('#m-next').onclick = () => { A.ym.m++; if (A.ym.m > 11) { A.ym.m = 0; A.ym.y++; } A.expanded.clear(); A.editing = null; A.revEditing = null; loadAll(); };
 $('#m-table').addEventListener('click', async e => {
   const p = e.target.closest('tr.person');
   if (p) { const id = p.dataset.p; A.expanded.has(id) ? A.expanded.delete(id) : A.expanded.add(id); renderMonth(); return; }
@@ -612,11 +684,19 @@ function renderStaff() {
       <button class="btn sec sm" data-rate="${v.id}">Lohn speichern</button>
       <input id="pin-${v.id}" type="password" inputmode="numeric" maxlength="4" placeholder="neue PIN" autocomplete="off" style="width:110px">
       <button class="btn sec sm" data-pin="${v.id}">PIN ändern</button>
+      <button class="btn sm perm ${v.can_revenue ? 'on' : ''}" data-perm="${v.id}" aria-pressed="${!!v.can_revenue}" title="Darf Tagesumsatz eintragen">Umsatz: ${v.can_revenue ? 'Ja' : 'Nein'}</button>
       <button class="btn sec sm" data-tog="${v.id}">${v.active ? 'Deaktivieren' : 'Aktivieren'}</button>
     </div></div>`).join('');
 }
 $('#staff-list').addEventListener('click', async e => {
-  const pb = e.target.closest('[data-pin]'), tb = e.target.closest('[data-tog]'), rb = e.target.closest('[data-rate]');
+  const pb = e.target.closest('[data-pin]'), tb = e.target.closest('[data-tog]'), rb = e.target.closest('[data-rate]'), qb = e.target.closest('[data-perm]');
+  if (qb) {
+    const id = qb.dataset.perm, v = A.staff.get(id); if (!v) return;
+    qb.disabled = true;
+    const { error } = await sb.from('staff').update({ can_revenue: !v.can_revenue }).eq('id', id);
+    if (error) { qb.disabled = false; return showErr('#staff-err', 'Speichern fehlgeschlagen.'); }
+    showErr('#staff-err', ''); toast(first(v.name) + (v.can_revenue ? ' darf keinen Umsatz mehr eintragen' : ' darf jetzt Umsatz eintragen')); loadAll(); return;
+  }
   if (rb) {
     const id = rb.dataset.rate, raw = $('#rate-' + id).value.trim().replace(',', '.');
     const val = raw === '' ? null : Number(raw);
@@ -670,6 +750,79 @@ $('#csv-btn').onclick = () => {
   a.download = `Arbeitszeiten_Doener-Eck_${A.ym.y}-${pad2(A.ym.m + 1)}.csv`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+
+/* ---------- Tagesumsatz (Chef) ---------- */
+const dayLbl = d => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit' }); };
+const amtVal = v => v == null ? '' : String(Number(v).toFixed(2)).replace('.', ',');
+function renderRevenue() {
+  const list = A.rev || [];
+  $('#r-label').textContent = '· ' + new Date(A.ym.y, A.ym.m, 1).toLocaleDateString('de-AT', { month: 'long', year: 'numeric' });
+  const cash = list.reduce((s, r) => s + Number(r.cash), 0), card = list.reduce((s, r) => s + Number(r.card), 0);
+  $('#r-totals').innerHTML = `<div><span class="lbl">Gesamt</span><b>${eur(cash + card)}</b></div><div><span class="lbl">Bar</span><b>${eur(cash)}</b></div><div><span class="lbl">Karte</span><b>${eur(card)}</b></div><div><span class="lbl">Ø pro Tag</span><b>${eur(list.length ? (cash + card) / list.length : 0)}</b></div>`;
+  const t = $('#r-table');
+  if (!list.length) { t.innerHTML = '<tbody><tr><td class="empty">Noch kein Umsatz in diesem Monat.</td></tr></tbody>'; }
+  else {
+    let h = '<thead><tr><th>Tag</th><th class="r">Bar</th><th class="r">Karte</th><th class="r">Gesamt</th><th>Von</th><th></th></tr></thead><tbody>';
+    for (const r of list) {
+      h += `<tr><td>${dayLbl(r.day)}</td><td class="r num">${eur(r.cash)}</td><td class="r num">${eur(r.card)}</td><td class="r num"><b>${eur(Number(r.cash) + Number(r.card))}</b></td>
+        <td>${r.staff_id ? esc(first(staffName(r.staff_id))) : 'Chef'}${r.edited ? ' <span class="flag ed">korrigiert</span>' : ''}${r.note ? `<div class="hint">${esc(r.note)}</div>` : ''}</td>
+        <td><button class="btn sec sm" data-redit="${r.id}">Bearbeiten</button></td></tr>`;
+      if (A.revEditing === r.id) h += `<tr><td colspan="6"><form class="edit" data-rform="${r.id}">
+        <div class="field"><span class="lbl">Bar €</span><input id="re-cash-${r.id}" inputmode="decimal" value="${amtVal(r.cash)}"></div>
+        <div class="field"><span class="lbl">Karte €</span><input id="re-card-${r.id}" inputmode="decimal" value="${amtVal(r.card)}"></div>
+        <div class="field" style="flex:2 1 160px"><span class="lbl">Notiz</span><input id="re-note-${r.id}" maxlength="500" value="${esc(r.note || '')}"></div>
+        <button class="btn sm" type="submit">Speichern</button>
+        <button class="btn danger sm" type="button" data-rdel="${r.id}">${A.revDelArm === r.id ? 'Wirklich löschen?' : 'Löschen'}</button>
+        <button class="btn sec sm" type="button" data-rcancel="1">Abbrechen</button></form></td></tr>`;
+    }
+    t.innerHTML = h + '</tbody>';
+  }
+  if (!$('#ra-date').value) $('#ra-date').value = dayKey(Date.now() - 4 * 3600000);
+}
+$('#r-table').addEventListener('click', async e => {
+  const ed = e.target.closest('[data-redit]');
+  if (ed) { A.revEditing = A.revEditing === ed.dataset.redit ? null : ed.dataset.redit; A.revDelArm = null; A.editing = A.revEditing; renderRevenue(); return; }
+  if (e.target.closest('[data-rcancel]')) { A.revEditing = null; A.revDelArm = null; A.editing = null; renderRevenue(); return; }
+  const del = e.target.closest('[data-rdel]');
+  if (del) {
+    const id = del.dataset.rdel;
+    if (A.revDelArm !== id) { A.revDelArm = id; renderRevenue(); return; }
+    const { error } = await sb.from('daily_revenue').delete().eq('id', id);
+    if (error) return toast('Löschen fehlgeschlagen');
+    A.revEditing = null; A.revDelArm = null; A.editing = null; toast('Umsatz gelöscht'); loadAll();
+  }
+});
+$('#r-table').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target.closest('form[data-rform]'); if (!f) return;
+  const id = f.dataset.rform;
+  const cash = parseEur($('#re-cash-' + id).value), card = parseEur($('#re-card-' + id).value);
+  if (!isFinite(cash) || !isFinite(card) || cash < 0 || card < 0) return toast('Bitte gültige Beträge eingeben');
+  const note = $('#re-note-' + id).value.trim() || null;
+  const { error } = await sb.from('daily_revenue').update({ cash, card, note, edited: true, updated_at: new Date().toISOString() }).eq('id', id);
+  if (error) return toast('Speichern fehlgeschlagen');
+  A.revEditing = null; A.editing = null; toast('Gespeichert'); loadAll();
+});
+$('#f-rev-add').addEventListener('submit', async e => {
+  e.preventDefault();
+  const day = $('#ra-date').value, cRaw = $('#ra-cash').value, kRaw = $('#ra-card').value;
+  const cash = parseEur(cRaw), card = parseEur(kRaw);
+  if (!day) return showErr('#rev-a-err', 'Bitte ein Datum wählen.');
+  if (!cRaw.trim() && !kRaw.trim()) return showErr('#rev-a-err', 'Bitte Bar- und/oder Kartenumsatz eingeben.');
+  if (!isFinite(cash) || !isFinite(card) || cash < 0 || card < 0) return showErr('#rev-a-err', 'Bitte gültige Beträge eingeben.');
+  const { error } = await sb.from('daily_revenue').insert({ day, cash, card, note: $('#ra-note').value.trim() || null, edited: true });
+  if (error) return showErr('#rev-a-err', /duplicate|unique/i.test(error.message) ? 'Für diesen Tag gibt es schon einen Eintrag. Oben „Bearbeiten“ tippen.' : 'Speichern fehlgeschlagen.');
+  showErr('#rev-a-err', ''); $('#ra-cash').value = $('#ra-card').value = $('#ra-note').value = ''; toast('Umsatz nachgetragen'); loadAll();
+});
+$('#r-csv').onclick = () => {
+  const L = ['Datum;Bar (EUR);Karte (EUR);Gesamt (EUR);Eingetragen von;Notiz'];
+  for (const r of A.rev || []) L.push([r.day.split('-').reverse().join('.'), eurPlain(r.cash), eurPlain(r.card), eurPlain(Number(r.cash) + Number(r.card)),
+    r.staff_id ? staffName(r.staff_id) : 'Chef', r.note || ''].map(v => '"' + String(v).replace(/"/g, '""') + '"').join(';'));
+  const blob = new Blob(['﻿' + L.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `Umsatz_Doener-Eck_${A.ym.y}-${pad2(A.ym.m + 1)}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
 
 /* ---------- Einstellungen ---------- */
