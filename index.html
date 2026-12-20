@@ -129,6 +129,33 @@ tr.detail>td{background:var(--sunk);padding:8px}
 @media (max-width:440px){.clock .t{font-size:28px}.brand h1{font-size:24px}.hide-s{display:none}}
 .a2hs{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom,0px));width:min(520px,calc(100% - 24px));background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 8px 28px rgba(0,0,0,.18);padding:12px 40px 12px 14px;font-size:14px;z-index:19}
 .a2hs b{font-weight:600}
+.subnav{display:flex;gap:4px;background:var(--sunk);padding:4px;border-radius:12px;overflow-x:auto;scrollbar-width:none}
+.subnav::-webkit-scrollbar{display:none}
+.subnav button{flex:1 0 auto;border:0;background:transparent;padding:8px 12px;border-radius:9px;font-weight:600;font-size:14px;color:var(--muted);white-space:nowrap}
+.subnav button[aria-selected="true"]{background:var(--ink);color:var(--bg)}
+.sub{display:flex;flex-direction:column;gap:14px}
+.monthbar{display:flex;align-items:center;justify-content:center;gap:10px}
+.monthbar strong{font-family:var(--f-display);font-size:19px;min-width:170px;text-align:center}
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+@media (min-width:700px){.kpis{grid-template-columns:repeat(4,1fr)}}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.kpi b{font-family:var(--f-mono);font-size:22px;font-variant-numeric:tabular-nums;line-height:1.15}
+.kpi small{color:var(--muted);font-size:12.5px}
+.kpi.miss b{color:var(--warn)}
+details.fold{padding:0;gap:0}
+details.fold summary{cursor:pointer;list-style:none;padding:14px 16px;font-weight:600}
+details.fold summary::-webkit-details-marker{display:none}
+details.fold[open] summary{border-bottom:1px solid var(--line)}
+details.fold>:not(summary){margin:0 16px}
+details.fold>.edit{padding:12px 0}
+details.fold>.err-t{margin-bottom:12px}
+tr.note-row td{padding-top:0;font-size:13px;color:var(--muted);font-weight:400!important}
+tr:has(+ tr.note-row) td{border-bottom:0}
+.staff-item .info{display:flex;flex-direction:column;gap:2px;min-width:0}
+.staff-item .sub-t{color:var(--muted);font-size:13px}
+.staff-edit{display:flex;flex-direction:column;gap:10px;padding:4px 0 12px;border-bottom:1px solid var(--line)}
+.staff-edit .row>input{flex:1 1 120px}
+.staff-edit .lbl{display:block;margin-bottom:4px}
 .big.rev{background:var(--accent);color:var(--accent-ink)}
 .rev-done{align-self:center;font-size:14px;color:var(--go);font-weight:600}
 .revf{display:flex;flex-direction:column;gap:12px}
@@ -194,75 +221,107 @@ tr.detail>td{background:var(--sunk);padding:8px}
     </div>
 
     <div id="a-main" hidden style="display:flex;flex-direction:column;gap:14px">
-      <div class="card">
-        <div class="split"><h3>Jetzt im Dienst</h3>
-          <div class="row"><button class="btn sec sm" id="refresh-btn">Aktualisieren</button><button class="btn sec sm" id="logout-btn">Abmelden</button></div></div>
-        <div id="a-now"></div>
+      <nav class="subnav" id="subnav" role="tablist" aria-label="Chef-Bereich">
+        <button data-sub="home" aria-selected="true">Übersicht</button>
+        <button data-sub="zeit" aria-selected="false">Zeiten</button>
+        <button data-sub="umsatz" aria-selected="false">Umsatz</button>
+        <button data-sub="team" aria-selected="false">Team</button>
+        <button data-sub="setup" aria-selected="false" aria-label="Einstellungen">⚙︎</button>
+      </nav>
+
+      <div class="monthbar" id="monthbar" hidden>
+        <button class="btn sec sm" id="m-prev" aria-label="Voriger Monat">‹</button>
+        <strong id="m-label"></strong>
+        <button class="btn sec sm" id="m-next" aria-label="Nächster Monat">›</button>
       </div>
 
-      <div class="card">
-        <div class="split">
-          <div class="monthnav">
-            <button class="btn sec sm" id="m-prev" aria-label="Voriger Monat">‹</button>
-            <strong id="m-label"></strong>
-            <button class="btn sec sm" id="m-next" aria-label="Nächster Monat">›</button>
-          </div>
-          <div class="row"><button class="btn sm" id="pdf-btn">PDF-Bericht</button><button class="btn sec sm" id="csv-btn">CSV</button></div>
+      <!-- Übersicht -->
+      <div class="sub" data-sub="home">
+        <div class="kpis" id="kpis"></div>
+        <div class="card">
+          <div class="split"><h3>Jetzt im Dienst</h3><button class="btn sec sm" id="refresh-btn" aria-label="Aktualisieren">↻ Aktualisieren</button></div>
+          <div id="a-now"></div>
         </div>
-        <div class="totals" id="m-totals"></div>
-        <div class="tbl-wrap"><table id="m-table"></table></div>
-        <p class="hint">Antippen zeigt die einzelnen Tage. Brutto = Netto-Stunden × Stundenlohn, ohne Zuschläge. Hinweise: mehr als 10 Std. am Tag und automatisch beendete Schichten (Gehen vergessen).</p>
       </div>
 
-      <div class="card">
-        <div class="split"><h3>Tagesumsatz <span id="r-label" style="color:var(--muted);font-weight:600"></span></h3><button class="btn sm" id="r-pdf">PDF</button></div>
-        <div class="totals" id="r-totals"></div>
-        <div class="tbl-wrap"><table id="r-table"></table></div>
-        <form id="f-rev-add" class="edit">
-          <div class="field"><span class="lbl">Datum</span><input id="ra-date" type="date"></div>
-          <div class="field"><span class="lbl">Bar €</span><input id="ra-cash" inputmode="decimal" placeholder="0,00"></div>
-          <div class="field"><span class="lbl">Karte €</span><input id="ra-card" inputmode="decimal" placeholder="0,00"></div>
-          <div class="field" style="flex:2 1 160px"><span class="lbl">Notiz</span><input id="ra-note" maxlength="500"></div>
-          <button class="btn" type="submit">Nachtragen</button>
-        </form>
-        <p class="err-t" id="rev-a-err" hidden></p>
-        <p class="hint">Eintragen dürfen nur Mitarbeiter mit „Umsatz: Ja“ (unten bei Mitarbeiter). Pro Tag ein Eintrag, Änderungen nur hier. Bis 4 Uhr früh zählt noch zum Vortag.</p>
+      <!-- Arbeitszeiten -->
+      <div class="sub" data-sub="zeit" hidden>
+        <div class="card">
+          <div class="split"><h3>Arbeitszeiten</h3>
+            <div class="row"><button class="btn sm" id="pdf-btn">PDF-Bericht</button><button class="link" id="csv-btn">CSV</button></div></div>
+          <div class="totals" id="m-totals"></div>
+          <div class="tbl-wrap"><table id="m-table"></table></div>
+          <p class="hint">Name antippen zeigt die einzelnen Tage. Brutto = Netto-Stunden × Stundenlohn, ohne Zuschläge.</p>
+        </div>
+        <details class="card fold">
+          <summary>＋ Schicht nachtragen</summary>
+          <form id="f-add" class="edit">
+            <div class="field" style="flex:2 1 160px"><span class="lbl">Mitarbeiter</span><select id="add-staff"></select></div>
+            <div class="field"><span class="lbl">Datum</span><input id="add-date" type="date"></div>
+            <div class="field"><span class="lbl">Kommen</span><input id="add-from" type="time"></div>
+            <div class="field"><span class="lbl">Gehen</span><input id="add-to" type="time"></div>
+            <button class="btn" type="submit">Hinzufügen</button>
+          </form>
+          <p class="err-t" id="add-err" hidden></p>
+        </details>
       </div>
 
-      <div class="card">
-        <h3>Eintrag nachtragen</h3>
-        <form id="f-add" class="edit">
-          <div class="field" style="flex:2 1 160px"><span class="lbl">Mitarbeiter</span><select id="add-staff"></select></div>
-          <div class="field"><span class="lbl">Datum</span><input id="add-date" type="date"></div>
-          <div class="field"><span class="lbl">Kommen</span><input id="add-from" type="time"></div>
-          <div class="field"><span class="lbl">Gehen</span><input id="add-to" type="time"></div>
-          <button class="btn" type="submit">Hinzufügen</button>
-        </form>
-        <p class="err-t" id="add-err" hidden></p>
+      <!-- Umsatz -->
+      <div class="sub" data-sub="umsatz" hidden>
+        <div class="card">
+          <div class="split"><h3>Tagesumsatz</h3><button class="btn sm" id="r-pdf">PDF</button></div>
+          <div class="totals" id="r-totals"></div>
+          <div class="tbl-wrap"><table id="r-table"></table></div>
+          <p class="hint">Tag antippen zum Ändern. Pro Tag ein Eintrag. Bis 4 Uhr früh zählt noch zum Vortag. Wer eintragen darf, stellst du unter „Team“ ein.</p>
+        </div>
+        <details class="card fold">
+          <summary>＋ Umsatz nachtragen</summary>
+          <form id="f-rev-add" class="edit">
+            <div class="field"><span class="lbl">Datum</span><input id="ra-date" type="date"></div>
+            <div class="field"><span class="lbl">Bar €</span><input id="ra-cash" inputmode="decimal" placeholder="0,00"></div>
+            <div class="field"><span class="lbl">Karte €</span><input id="ra-card" inputmode="decimal" placeholder="0,00"></div>
+            <div class="field" style="flex:2 1 160px"><span class="lbl">Notiz</span><input id="ra-note" maxlength="500"></div>
+            <button class="btn" type="submit">Nachtragen</button>
+          </form>
+          <p class="err-t" id="rev-a-err" hidden></p>
+        </details>
       </div>
 
-      <div class="card">
-        <h3>Mitarbeiter</h3>
-        <div id="staff-list"></div>
-        <form id="f-staff" class="row">
-          <input id="new-name" placeholder="Name" autocomplete="off" style="flex:2 1 160px">
-          <input id="new-pin" type="password" inputmode="numeric" autocomplete="off" placeholder="PIN (4 Ziffern)" maxlength="4" style="flex:1 1 110px">
-          <input id="new-rate" type="number" inputmode="decimal" min="0" step="0.01" placeholder="€/Std. brutto" style="flex:1 1 110px">
-          <button class="btn" type="submit">Anlegen</button>
-        </form>
-        <p class="hint">Ein geänderter Stundenlohn gilt ab dem 1. dieses Monats. Feld leer lassen und „Lohn speichern“ = kein Lohn. Frühere Monate bleiben unverändert.</p>
-        <p class="err-t" id="staff-err" hidden></p>
+      <!-- Team -->
+      <div class="sub" data-sub="team" hidden>
+        <div class="card">
+          <h3>Mitarbeiter</h3>
+          <div id="staff-list"></div>
+          <p class="err-t" id="staff-err" hidden></p>
+        </div>
+        <details class="card fold">
+          <summary>＋ Neuer Mitarbeiter</summary>
+          <form id="f-staff" class="edit">
+            <div class="field" style="flex:2 1 160px"><span class="lbl">Name</span><input id="new-name" autocomplete="off"></div>
+            <div class="field"><span class="lbl">PIN (4 Ziffern)</span><input id="new-pin" type="password" inputmode="numeric" autocomplete="off" maxlength="4"></div>
+            <div class="field"><span class="lbl">€/Std. brutto</span><input id="new-rate" type="number" inputmode="decimal" min="0" step="0.01"></div>
+            <button class="btn" type="submit">Anlegen</button>
+          </form>
+        </details>
       </div>
 
-      <div class="card">
-        <h3>Automatisch beenden</h3>
-        <p class="hint">Wer vergisst auf „Gehen“ zu drücken, wird um die Ladenschluss-Uhrzeit automatisch ausgestempelt. Die Schicht wird rot markiert, damit du sie prüfen kannst.</p>
-        <form id="f-settings" class="row">
-          <label class="row" style="gap:6px"><input id="set-auto" type="checkbox" style="width:20px;height:20px"> Aktiv</label>
-          <div class="field" style="flex:0 1 140px"><span class="lbl">Ladenschluss</span><input id="set-close" type="time"></div>
-          <button class="btn sec" type="submit" style="align-self:flex-end">Speichern</button>
-        </form>
-        <p class="err-t" id="set-err" hidden></p>
+      <!-- Einstellungen -->
+      <div class="sub" data-sub="setup" hidden>
+        <div class="card">
+          <h3>Automatisch ausstempeln</h3>
+          <p class="hint">Wer vergisst auf „Gehen“ zu drücken, wird um die Ladenschluss-Uhrzeit automatisch ausgestempelt und rot markiert.</p>
+          <form id="f-settings" class="row">
+            <label class="row" style="gap:6px"><input id="set-auto" type="checkbox" style="width:20px;height:20px"> Aktiv</label>
+            <div class="field" style="flex:0 1 140px"><span class="lbl">Ladenschluss</span><input id="set-close" type="time"></div>
+            <button class="btn sec" type="submit" style="align-self:flex-end">Speichern</button>
+          </form>
+          <p class="err-t" id="set-err" hidden></p>
+        </div>
+        <div class="card">
+          <h3>Konto</h3>
+          <p class="hint" id="acct-mail"></p>
+          <button class="btn sec" id="logout-btn" style="align-self:flex-start">Abmelden</button>
+        </div>
       </div>
     </div>
   </section>
@@ -557,21 +616,54 @@ function monthRows() {
 function monthRange() { return [new Date(A.ym.y, A.ym.m, 1), new Date(A.ym.y, A.ym.m + 1, 1)]; }
 async function loadAll() {
   const [a, b] = monthRange();
-  const [st, mo, op, cfg, rv] = await Promise.all([
+  const [st, mo, op, cfg, rv, rt] = await Promise.all([
     sb.from('staff').select('id,name,active,created_at,hourly_rate,can_revenue').order('name'),
     sb.from('shifts').select('*').gte('start_at', a.toISOString()).lt('start_at', b.toISOString()).order('start_at'),
     sb.from('shifts').select('*').is('end_at', null).order('start_at'),
     sb.from('settings').select('*').eq('id', 1).maybeSingle(),
     sb.from('daily_revenue').select('*').gte('day', dayKey(a.getTime())).lt('day', dayKey(b.getTime())).order('day'),
+    sb.from('daily_revenue').select('*').gte('day', dayKey(Date.now() - 4 * 3600000 - 86400000)).lte('day', dayKey(Date.now() - 4 * 3600000)),
   ]);
   if (st.error || mo.error || op.error) { banner('Daten konnten nicht geladen werden. Bitte „Aktualisieren“ tippen.'); return; }
   banner('');
   A.staff = new Map(st.data.map(s => [s.id, s]));
   A.month = mo.data; A.openShifts = op.data; A.settings = cfg.data || null;
-  A.rev = rv.error ? [] : rv.data;
-  renderNow(); renderMonth(); renderStaff(); renderAddForm(); renderSettings(); renderRevenue();
+  A.rev = rv.error ? [] : rv.data; A.revRecent = rt.error ? [] : rt.data;
+  renderNow(); renderMonth(); renderStaff(); renderAddForm(); renderSettings(); renderRevenue(); renderKpis();
 }
-setInterval(() => { if (A.isAdmin && !$('#view-admin').hidden && !A.editing) loadAll(); }, 60000);
+setInterval(() => { if (A.isAdmin && !$('#view-admin').hidden && !A.editing && !A.revEditing && !A.staffEditing && !document.activeElement?.closest('form')) loadAll(); }, 60000);
+
+/* Unterbereiche im Chef-Panel */
+A.sub = 'home';
+function setSub(k) {
+  A.sub = k;
+  document.querySelectorAll('#subnav button').forEach(b => b.setAttribute('aria-selected', b.dataset.sub === k));
+  document.querySelectorAll('#a-main .sub').forEach(d => d.hidden = d.dataset.sub !== k);
+  $('#monthbar').hidden = !(k === 'zeit' || k === 'umsatz');
+  try { sessionStorage.setItem('chefSub', k); } catch (e) {}
+}
+$('#subnav').addEventListener('click', e => { const b = e.target.closest('button[data-sub]'); if (b) setSub(b.dataset.sub); });
+try { const k = sessionStorage.getItem('chefSub'); if (k && document.querySelector(`#subnav [data-sub="${k}"]`)) A.sub = k; } catch (e) {}
+setSub(A.sub);
+
+function renderKpis() {
+  const biz = dayKey(Date.now() - 4 * 3600000), prev = dayKey(Date.now() - 4 * 3600000 - 86400000);
+  const rec = new Map((A.revRecent || []).map(r => [r.day, r]));
+  const tot = r => Number(r.cash) + Number(r.card);
+  const today = rec.get(biz), y = rec.get(prev);
+  const mName = new Date(A.ym.y, A.ym.m, 1).toLocaleDateString('de-AT', { month: 'long' });
+  const rows = monthRows();
+  const net = rows.reduce((s, r) => s + r.net, 0), pay = rows.reduce((s, r) => s + r.pay, 0);
+  const rv = (A.rev || []).reduce((s, r) => s + tot(r), 0);
+  const k = [
+    [today ? eur(tot(today)) : 'noch offen', 'Umsatz heute', today ? '' : 'miss'],
+    [y ? eur(tot(y)) : 'fehlt', 'Umsatz gestern', y ? '' : 'miss'],
+    [eur(rv), 'Umsatz ' + mName, ''],
+    [fmtH(net), 'Stunden ' + mName + ' · ' + eur(pay) + ' brutto', ''],
+  ];
+  $('#kpis').innerHTML = k.map(([v, l, c]) => `<div class="kpi ${c}"><b>${v}</b><small>${esc(l)}</small></div>`).join('');
+  $('#acct-mail').textContent = A.user?.email ? 'Angemeldet als ' + A.user.email : '';
+}
 
 function renderNow() {
   const el = $('#a-now');
@@ -676,19 +768,32 @@ const rpcMsg = err => { const m = String(err?.message || ''); for (const k in RP
 function renderStaff() {
   const el = $('#staff-list');
   const list = [...A.staff.values()].sort((a, b) => (b.active - a.active) || a.name.localeCompare(b.name, 'de'));
-  if (!list.length) { el.innerHTML = '<div class="empty">Noch niemand angelegt. Name und 4-stellige PIN eingeben.</div>'; return; }
-  el.innerHTML = list.map(v => `<div class="staff-item ${v.active ? '' : 'off'}">
-    <span class="nm">${esc(v.name)}</span>
-    <div class="row">
-      <input id="rate-${v.id}" type="number" inputmode="decimal" min="0" step="0.01" placeholder="€/Std." value="${v.hourly_rate ?? ''}" style="width:96px" aria-label="Stundenlohn brutto">
-      <button class="btn sec sm" data-rate="${v.id}">Lohn speichern</button>
-      <input id="pin-${v.id}" type="password" inputmode="numeric" maxlength="4" placeholder="neue PIN" autocomplete="off" style="width:110px">
-      <button class="btn sec sm" data-pin="${v.id}">PIN ändern</button>
-      <button class="btn sm perm ${v.can_revenue ? 'on' : ''}" data-perm="${v.id}" aria-pressed="${!!v.can_revenue}" title="Darf Tagesumsatz eintragen">Umsatz: ${v.can_revenue ? 'Ja' : 'Nein'}</button>
-      <button class="btn sec sm" data-tog="${v.id}">${v.active ? 'Deaktivieren' : 'Aktivieren'}</button>
-    </div></div>`).join('');
+  if (!list.length) { el.innerHTML = '<div class="empty">Noch niemand angelegt. Unten „Neuer Mitarbeiter“ öffnen.</div>'; return; }
+  el.innerHTML = list.map(v => {
+    const tags = [v.hourly_rate != null ? eur(v.hourly_rate) + '/Std.' : 'kein Lohn'];
+    if (v.can_revenue) tags.push('darf Umsatz eintragen');
+    if (!v.active) tags.push('deaktiviert');
+    const open = A.staffEditing === v.id;
+    return `<div class="staff-item ${v.active ? '' : 'off'}">
+      <div class="info"><span class="nm">${esc(v.name)}</span><span class="sub-t">${tags.join(' · ')}</span></div>
+      <button class="btn sec sm" data-sedit="${v.id}">${open ? 'Schließen' : 'Bearbeiten'}</button></div>` + (open ? `
+    <div class="staff-edit">
+      <div><span class="lbl">Stundenlohn brutto (€)</span><div class="row">
+        <input id="rate-${v.id}" type="number" inputmode="decimal" min="0" step="0.01" placeholder="leer = kein Lohn" value="${v.hourly_rate ?? ''}">
+        <button class="btn sec sm" data-rate="${v.id}">Speichern</button></div>
+        <p class="hint" style="margin-top:4px">Gilt ab dem 1. dieses Monats, frühere Monate bleiben gleich.</p></div>
+      <div><span class="lbl">Neue PIN</span><div class="row">
+        <input id="pin-${v.id}" type="password" inputmode="numeric" maxlength="4" placeholder="4 Ziffern" autocomplete="off">
+        <button class="btn sec sm" data-pin="${v.id}">PIN ändern</button></div></div>
+      <div class="row" style="justify-content:space-between">
+        <button class="btn sm perm ${v.can_revenue ? 'on' : ''}" data-perm="${v.id}" aria-pressed="${!!v.can_revenue}">Darf Umsatz eintragen: ${v.can_revenue ? 'Ja' : 'Nein'}</button>
+        <button class="btn sec sm" data-tog="${v.id}">${v.active ? 'Deaktivieren' : 'Aktivieren'}</button></div>
+    </div>` : '');
+  }).join('');
 }
 $('#staff-list').addEventListener('click', async e => {
+  const se = e.target.closest('[data-sedit]');
+  if (se) { A.staffEditing = A.staffEditing === se.dataset.sedit ? null : se.dataset.sedit; showErr('#staff-err', ''); renderStaff(); return; }
   const pb = e.target.closest('[data-pin]'), tb = e.target.closest('[data-tog]'), rb = e.target.closest('[data-rate]'), qb = e.target.closest('[data-perm]');
   if (qb) {
     const id = qb.dataset.perm, v = A.staff.get(id); if (!v) return;
@@ -754,21 +859,22 @@ $('#csv-btn').onclick = () => {
 
 /* ---------- Tagesumsatz (Chef) ---------- */
 const dayLbl = d => { const [y, m, dd] = d.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString('de-AT', { weekday: 'short', day: '2-digit', month: '2-digit' }); };
+const n2 = v => new Intl.NumberFormat('de-AT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(v) || 0);
 const amtVal = v => v == null ? '' : String(Number(v).toFixed(2)).replace('.', ',');
 function renderRevenue() {
   const list = A.rev || [];
-  $('#r-label').textContent = '· ' + new Date(A.ym.y, A.ym.m, 1).toLocaleDateString('de-AT', { month: 'long', year: 'numeric' });
   const cash = list.reduce((s, r) => s + Number(r.cash), 0), card = list.reduce((s, r) => s + Number(r.card), 0);
   $('#r-totals').innerHTML = `<div><span class="lbl">Gesamt</span><b>${eur(cash + card)}</b></div><div><span class="lbl">Bar</span><b>${eur(cash)}</b></div><div><span class="lbl">Karte</span><b>${eur(card)}</b></div><div><span class="lbl">Ø pro Tag</span><b>${eur(list.length ? (cash + card) / list.length : 0)}</b></div>`;
   const t = $('#r-table');
   if (!list.length) { t.innerHTML = '<tbody><tr><td class="empty">Noch kein Umsatz in diesem Monat.</td></tr></tbody>'; }
   else {
-    let h = '<thead><tr><th>Tag</th><th class="r">Bar</th><th class="r">Karte</th><th class="r">Gesamt</th><th>Von</th><th></th></tr></thead><tbody>';
+    let h = '<thead><tr><th>Tag</th><th class="r">Bar €</th><th class="r">Karte €</th><th class="r">Gesamt €</th></tr></thead><tbody>';
     for (const r of list) {
-      h += `<tr><td>${dayLbl(r.day)}</td><td class="r num">${eur(r.cash)}</td><td class="r num">${eur(r.card)}</td><td class="r num"><b>${eur(Number(r.cash) + Number(r.card))}</b></td>
-        <td>${r.staff_id ? esc(first(staffName(r.staff_id))) : 'Chef'}${r.edited ? ' <span class="flag ed">korrigiert</span>' : ''}${r.note ? `<div class="hint">${esc(r.note)}</div>` : ''}</td>
-        <td><button class="btn sec sm" data-redit="${r.id}">Bearbeiten</button></td></tr>`;
-      if (A.revEditing === r.id) h += `<tr><td colspan="6"><form class="edit" data-rform="${r.id}">
+      const who = (r.staff_id ? esc(first(staffName(r.staff_id))) : 'Chef') + (r.edited ? ' · korrigiert' : '');
+      h += `<tr class="person" data-redit="${r.id}"><td style="white-space:nowrap">${A.revEditing === r.id ? '▾' : '▸'} ${dayLbl(r.day)}<div class="hint">${who}</div></td>
+        <td class="r num">${n2(r.cash)}</td><td class="r num">${n2(r.card)}</td><td class="r num"><b>${n2(Number(r.cash) + Number(r.card))}</b></td></tr>`;
+      if (r.note) h += `<tr class="person note-row" data-redit="${r.id}"><td colspan="4">📝 ${esc(r.note)}</td></tr>`;
+      if (A.revEditing === r.id) h += `<tr class="detail"><td colspan="4"><form class="edit" data-rform="${r.id}">
         <div class="field"><span class="lbl">Bar €</span><input id="re-cash-${r.id}" inputmode="decimal" value="${amtVal(r.cash)}"></div>
         <div class="field"><span class="lbl">Karte €</span><input id="re-card-${r.id}" inputmode="decimal" value="${amtVal(r.card)}"></div>
         <div class="field" style="flex:2 1 160px"><span class="lbl">Notiz</span><input id="re-note-${r.id}" maxlength="500" value="${esc(r.note || '')}"></div>
@@ -781,8 +887,8 @@ function renderRevenue() {
   if (!$('#ra-date').value) $('#ra-date').value = dayKey(Date.now() - 4 * 3600000);
 }
 $('#r-table').addEventListener('click', async e => {
-  const ed = e.target.closest('[data-redit]');
-  if (ed) { A.revEditing = A.revEditing === ed.dataset.redit ? null : ed.dataset.redit; A.revDelArm = null; A.editing = A.revEditing; renderRevenue(); return; }
+  const ed = e.target.closest('tr[data-redit]');
+  if (ed && !e.target.closest('form')) { A.revEditing = A.revEditing === ed.dataset.redit ? null : ed.dataset.redit; A.revDelArm = null; A.editing = A.revEditing; renderRevenue(); return; }
   if (e.target.closest('[data-rcancel]')) { A.revEditing = null; A.revDelArm = null; A.editing = null; renderRevenue(); return; }
   const del = e.target.closest('[data-rdel]');
   if (del) {
